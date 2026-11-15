@@ -61,7 +61,8 @@ Eigen::Vector3d manoeuvring(double t)
 }
 
 template <typename AttitudeFunction, typename PositionFunction>
-delay_estimator::SearchResult<int64_t, double> simulate(AttitudeFunction attitude, PositionFunction position, double true_delay_s, double min_depth = 40.0, double max_depth = 200.0)
+delay_estimator::SearchResult<int64_t, double> simulate(AttitudeFunction attitude, PositionFunction position, double true_delay_s, double min_depth = 40.0, double max_depth = 200.0,
+    const Eigen::Vector3d& camera_offset = Eigen::Vector3d::Zero())
 {
     using namespace delay_estimator;
 
@@ -96,9 +97,12 @@ delay_estimator::SearchResult<int64_t, double> simulate(AttitudeFunction attitud
         const double t1 = 2.0 + n * frame;
         const double t2 = t1 + frame;
         const Eigen::Quaterniond q1 = attitude(t1 + true_delay_s);
-        const Eigen::Matrix3d r_rel = (q1.conjugate() * attitude(t2 + true_delay_s)).toRotationMatrix();
+        const Eigen::Quaterniond q2 = attitude(t2 + true_delay_s);
+        const Eigen::Matrix3d r_rel = (q1.conjugate() * q2).toRotationMatrix();
         const Eigen::Matrix3d r_c1c2 = r_bc.transpose() * r_rel * r_bc;
-        const Eigen::Vector3d translation = r_bc.transpose() * (q1.conjugate() * (position(t2 + true_delay_s) - position(t1 + true_delay_s)));
+        const Eigen::Vector3d c1 = position(t1 + true_delay_s) + q1 * camera_offset;
+        const Eigen::Vector3d c2 = position(t2 + true_delay_s) + q2 * camera_offset;
+        const Eigen::Vector3d translation = r_bc.transpose() * (q1.conjugate() * (c2 - c1));
         std::vector<cv::Point2f> p1;
         std::vector<cv::Point2f> p2;
 
@@ -140,7 +144,8 @@ delay_estimator::SearchResult<int64_t, double> simulate(AttitudeFunction attitud
         }
     }
 
-    const FlowMethod method("delay_estimator_flow");
+    const FlowMethod method("delay_estimator_flow",
+        rclcpp::NodeOptions().parameter_overrides({{"camera.offset", std::vector<double> {camera_offset.x(), camera_offset.y(), camera_offset.z()}}}));
     GridSearch<int64_t, double> search;
     search.setParameters({-500'000'000, 0, {50'000'000, 10'000'000, 2'000'000}});
     const SampleSynchronizer synchronizer(std::move(pairs), {}, std::move(attitude_samples), std::move(position_samples));
@@ -247,6 +252,27 @@ int main(int argc, char* argv[])
     std::printf("low manoeuvring flight: %.1f ms\n", static_cast<double>(lowResult.value) * 1e-6);
     ok &= check(!std::isnan(lowResult.cost), "low manoeuvring window is accepted");
     ok &= check(std::abs(static_cast<double>(lowResult.value) * 1e-6 + 137.0) <= 4.0, "delay is recovered within 4 ms in low manoeuvring flight");
+
+    const auto offsetResult = simulate(excited, manoeuvring, -0.137, 15.0, 60.0, {4.0, 1.5, -1.0});
+    std::printf("low manoeuvring flight with camera offset: %.1f ms\n", static_cast<double>(offsetResult.value) * 1e-6);
+    ok &= check(!std::isnan(offsetResult.cost), "window with camera offset is accepted");
+    ok &= check(std::abs(static_cast<double>(offsetResult.value) * 1e-6 + 137.0) <= 4.0, "delay is recovered within 4 ms with camera offset");
+
+    {
+        const Eigen::Vector3d offset(4.0, 1.5, -1.0);
+        const delay_estimator::FlowMethod method("delay_estimator_flow_offset",
+            rclcpp::NodeOptions().parameter_overrides({{"camera.offset", std::vector<double> {offset.x(), offset.y(), offset.z()}}}));
+        delay_estimator::FlowSample sample;
+        sample.attitude[0].q = excited(2.3);
+        sample.attitude[1].q = excited(2.6);
+        sample.local_position[0].position = manoeuvring(2.3);
+        sample.local_position[1].position = manoeuvring(2.6);
+        const Eigen::Vector3d camera1 = sample.local_position[0].position + sample.attitude[0].q * offset;
+        const Eigen::Vector3d camera2 = sample.local_position[1].position + sample.attitude[1].q * offset;
+        const Eigen::Vector3d expected = sample.attitude[0].q.conjugate() * (camera2 - camera1);
+        ok &= check((method.regressor(sample).tail<3>() - expected).norm() < 1e-9,
+            "flow translation is the camera-centre displacement in frame-1 body axes");
+    }
 
     const auto stillResult = simulate(still, steady, -0.137);
     ok &= check(std::isnan(stillResult.cost), "window without rotation is rejected");

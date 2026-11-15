@@ -93,11 +93,14 @@ public:
         _min_excitation = declare_parameter<double>("delay_estimator.flow.min_excitation_rad_s", 0.05);
         _max_cost = declare_parameter<double>("delay_estimator.flow.max_cost", 0.5);
         _expansion = declare_parameter<bool>("delay_estimator.flow.expansion", false);
+        const std::vector<double> offset = declare_parameter<std::vector<double>>("camera.offset", {0.0, 0.0, 0.0});
 
-        if (_huber_k <= 0.0 || _max_iterations <= 0 || _ridge < 0.0)
+        if (_huber_k <= 0.0 || _max_iterations <= 0 || _ridge < 0.0 || offset.size() != 3)
         {
             throw std::invalid_argument("invalid flow method parameter");
         }
+
+        _camera_offset = Eigen::Vector3d(offset[0], offset[1], offset[2]);
     }
 
     double fit(const std::vector<FlowSample>& samples) const
@@ -114,6 +117,18 @@ public:
     {
         const std::size_t outputs = _expansion ? 6 : 4;
         return samples > flow_regressor_size ? outputs * (samples - flow_regressor_size) : 0;
+    }
+
+    FlowRegressor regressor(const FlowSample& sample) const
+    {
+        const Eigen::Quaterniond& q1 = sample.attitude[0].q;
+        const Eigen::Quaterniond relative = q1.conjugate() * sample.attitude[1].q;
+        const Eigen::AngleAxisd rotation(relative);
+        const Eigen::Vector3d translation = q1.conjugate() * (sample.local_position[1].position - sample.local_position[0].position)
+            + (relative.toRotationMatrix() - Eigen::Matrix3d::Identity()) * _camera_offset;
+        FlowRegressor phi;
+        phi << rotation.angle() * rotation.axis(), translation;
+        return phi;
     }
 
 private:
@@ -133,6 +148,7 @@ private:
     double _min_excitation = 0.0;
     double _max_cost = 0.0;
     bool _expansion = false;
+    Eigen::Vector3d _camera_offset = Eigen::Vector3d::Zero();
 
     static double median(std::vector<double> values)
     {
@@ -204,15 +220,6 @@ private:
 
         const double value = solve<S>(regressors, prepared);
         return value <= _max_cost ? value : invalid;
-    }
-
-    static FlowRegressor regressor(const FlowSample& sample)
-    {
-        const Eigen::Quaterniond& q1 = sample.attitude[0].q;
-        const Eigen::AngleAxisd rotation(q1.conjugate() * sample.attitude[1].q);
-        FlowRegressor phi;
-        phi << rotation.angle() * rotation.axis(), q1.conjugate() * (sample.local_position[1].position - sample.local_position[0].position);
-        return phi;
     }
 
     bool excited(const std::vector<FlowSample>& samples, const std::vector<FlowRegressor>& regressors) const
