@@ -14,6 +14,7 @@
 #include <method/horizon_method.hpp>
 
 #include <ifc_msgs/msg/delay.hpp>
+#include <ifc_msgs/msg/status.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include <algorithm>
@@ -263,7 +264,7 @@ private:
     {
         ifc_msgs::msg::Delay message;
         message.header.stamp = now();
-        message.valid = estimate.valid;
+        message.status.value = estimate.valid ? ifc_msgs::msg::Status::VALID : ifc_msgs::msg::Status::INVALID;
 
         if (estimate.valid)
         {
