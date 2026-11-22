@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <cstdint>
 #include <format>
 #include <memory>
@@ -263,13 +264,15 @@ private:
     void publish(const Estimate& estimate)
     {
         ifc_msgs::msg::Delay message;
+        message.delay = std::numeric_limits<double>::quiet_NaN();;
+        message.delay_sd = std::numeric_limits<double>::quiet_NaN();;
         message.header.stamp = now();
         message.status.value = estimate.valid ? ifc_msgs::msg::Status::VALID : ifc_msgs::msg::Status::INVALID;
 
         if (estimate.valid)
         {
-            message.delay = estimate.delay;
-            message.delay_sd = std::llround(estimate.sd);
+            message.delay = static_cast<double>(estimate.delay);
+            message.delay_sd = estimate.sd;
         }
 
         _publisher->publish(message);
