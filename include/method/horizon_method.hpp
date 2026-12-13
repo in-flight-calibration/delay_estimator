@@ -1,6 +1,7 @@
 #pragma once
 
 #include <alignment/sample_synchronizer.hpp>
+#include <estimation/robust.hpp>
 
 #include <rclcpp/rclcpp.hpp>
 
@@ -159,23 +160,9 @@ private:
     double _min_excitation = 0.0;
     double _max_cost = 0.0;
 
-    static double median(std::vector<double> values)
-    {
-        const auto middle = values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2);
-        std::nth_element(values.begin(), middle, values.end());
-        return *middle;
-    }
-
     static double wrap(double angle)
     {
         return std::atan2(std::sin(angle), std::cos(angle));
-    }
-
-    static double huber(double delta, double squared_norm)
-    {
-        double rho[3];
-        ceres::HuberLoss(delta).Evaluate(squared_norm, rho);
-        return 0.5 * rho[0];
     }
 
     static Eigen::Vector3d gravity(const ifc_tools::VehicleAttitude& attitude)

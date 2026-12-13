@@ -1,6 +1,7 @@
 #pragma once
 
 #include <alignment/sample_synchronizer.hpp>
+#include <estimation/robust.hpp>
 
 #include <rclcpp/rclcpp.hpp>
 
@@ -20,16 +21,15 @@
 namespace delay_estimator
 {
 
+constexpr int flow_summary_size = 4;
 constexpr int flow_regressor_size = 6;
 
-template <int S>
-using FlowSummary = Eigen::Matrix<double, S, 1>;
+using FlowSummary = Eigen::Matrix<double, flow_summary_size, 1>;
 using FlowRegressor = Eigen::Matrix<double, flow_regressor_size, 1>;
 
-template <int S>
 struct FlowResidual
 {
-    FlowResidual(const FlowSummary<S>& s, const FlowRegressor& phi)
+    FlowResidual(const FlowSummary& s, const FlowRegressor& phi)
         : _s(s), _phi(phi)
     {
     }
@@ -37,7 +37,7 @@ struct FlowResidual
     template <typename T>
     bool operator()(const T* theta, T* residual) const
     {
-        for (int i = 0; i < S; ++i)
+        for (int i = 0; i < flow_summary_size; ++i)
         {
             T prediction = T(0);
 
@@ -53,7 +53,7 @@ struct FlowResidual
     }
 
 private:
-    FlowSummary<S> _s;
+    FlowSummary _s;
     FlowRegressor _phi;
 };
 
@@ -92,7 +92,6 @@ public:
         _min_samples = static_cast<std::size_t>(declare_parameter<int>("delay_estimator.flow.min_samples", 60));
         _min_excitation = declare_parameter<double>("delay_estimator.flow.min_excitation_rad_s", 0.05);
         _max_cost = declare_parameter<double>("delay_estimator.flow.max_cost", 0.5);
-        _expansion = declare_parameter<bool>("delay_estimator.flow.expansion", false);
         const std::vector<double> offset = declare_parameter<std::vector<double>>("camera.offset", {0.0, 0.0, 0.0});
 
         if (_huber_k <= 0.0 || _max_iterations <= 0 || _ridge < 0.0 || offset.size() != 3)
@@ -105,92 +104,6 @@ public:
 
     double fit(const std::vector<FlowSample>& samples) const
     {
-        return _expansion ? fit<6>(samples) : fit<4>(samples);
-    }
-
-    double max_cost() const
-    {
-        return _max_cost;
-    }
-
-    std::size_t degrees_of_freedom(std::size_t samples) const
-    {
-        const std::size_t outputs = _expansion ? 6 : 4;
-        return samples > flow_regressor_size ? outputs * (samples - flow_regressor_size) : 0;
-    }
-
-    FlowRegressor regressor(const FlowSample& sample) const
-    {
-        const Eigen::Quaterniond& q1 = sample.attitude[0].q;
-        const Eigen::Quaterniond relative = q1.conjugate() * sample.attitude[1].q;
-        const Eigen::AngleAxisd rotation(relative);
-        const Eigen::Vector3d translation = q1.conjugate() * (sample.local_position[1].position - sample.local_position[0].position)
-            + (relative.toRotationMatrix() - Eigen::Matrix3d::Identity()) * _camera_offset;
-        FlowRegressor phi;
-        phi << rotation.angle() * rotation.axis(), translation;
-        return phi;
-    }
-
-private:
-    template <int S>
-    struct Prepared
-    {
-        bool ready = false;
-        double delta = 0.0;
-        std::vector<FlowSummary<S>> white;
-        std::vector<double> baseline;
-    };
-
-    double _huber_k = 0.0;
-    int _max_iterations = 0;
-    double _ridge = 0.0;
-    std::size_t _min_samples = 0;
-    double _min_excitation = 0.0;
-    double _max_cost = 0.0;
-    bool _expansion = false;
-    Eigen::Vector3d _camera_offset = Eigen::Vector3d::Zero();
-
-    static double median(std::vector<double> values)
-    {
-        const auto middle = values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2);
-        std::nth_element(values.begin(), middle, values.end());
-        return *middle;
-    }
-
-    static double huber(double delta, double squared_norm)
-    {
-        double rho[3];
-        ceres::HuberLoss(delta).Evaluate(squared_norm, rho);
-        return 0.5 * rho[0];
-    }
-
-    static double duration(const FlowSample& sample)
-    {
-        return 1e-9 * static_cast<double>(sample.features.timestamp[1] - sample.features.timestamp[0]);
-    }
-
-    template <int S>
-    static FlowSummary<S> summary(const FlowSample& sample)
-    {
-        const Eigen::Matrix2d& A = sample.features.A;
-        const Eigen::Vector2d& b = sample.features.b;
-        FlowSummary<S> s;
-
-        if constexpr (S == 6)
-        {
-            s << b.x(), b.y(), A(0, 1), A(1, 0), A(0, 0) - 1.0, A(1, 1) - 1.0;
-        }
-        else
-        {
-            s << b.x(), b.y(), A(0, 1), A(1, 0);
-        }
-
-        return s;
-    }
-
-    template <int S>
-    double fit(const std::vector<FlowSample>& samples) const
-    {
         constexpr double invalid = std::numeric_limits<double>::quiet_NaN();
 
         if (samples.size() < _min_samples || samples.size() <= flow_regressor_size)
@@ -198,7 +111,7 @@ private:
             return invalid;
         }
 
-        const Prepared<S> prepared = prepare<S>(samples);
+        const Prepared prepared = prepare(samples);
 
         if (!prepared.ready)
         {
@@ -218,8 +131,61 @@ private:
             return invalid;
         }
 
-        const double value = solve<S>(regressors, prepared);
+        const double value = solve(regressors, prepared);
         return value <= _max_cost ? value : invalid;
+    }
+
+    double max_cost() const
+    {
+        return _max_cost;
+    }
+
+    std::size_t degrees_of_freedom(std::size_t samples) const
+    {
+        return samples > flow_regressor_size ? flow_summary_size * (samples - flow_regressor_size) : 0;
+    }
+
+    FlowRegressor regressor(const FlowSample& sample) const
+    {
+        const Eigen::Quaterniond& q1 = sample.attitude[0].q;
+        const Eigen::Quaterniond relative = q1.conjugate() * sample.attitude[1].q;
+        const Eigen::AngleAxisd rotation(relative);
+        const Eigen::Vector3d translation = q1.conjugate() * (sample.local_position[1].position - sample.local_position[0].position)
+            + (relative.toRotationMatrix() - Eigen::Matrix3d::Identity()) * _camera_offset;
+        FlowRegressor phi;
+        phi << rotation.angle() * rotation.axis(), translation;
+        return phi;
+    }
+
+private:
+    struct Prepared
+    {
+        bool ready = false;
+        double delta = 0.0;
+        std::vector<FlowSummary> white;
+        std::vector<double> baseline;
+    };
+
+    double _huber_k = 0.0;
+    int _max_iterations = 0;
+    double _ridge = 0.0;
+    std::size_t _min_samples = 0;
+    double _min_excitation = 0.0;
+    double _max_cost = 0.0;
+    Eigen::Vector3d _camera_offset = Eigen::Vector3d::Zero();
+
+    static double duration(const FlowSample& sample)
+    {
+        return 1e-9 * static_cast<double>(sample.features.timestamp[1] - sample.features.timestamp[0]);
+    }
+
+    static FlowSummary summary(const FlowSample& sample)
+    {
+        const Eigen::Matrix2d& A = sample.features.A;
+        const Eigen::Vector2d& b = sample.features.b;
+        FlowSummary s;
+        s << b.x(), b.y(), A(0, 1), A(1, 0);
+        return s;
     }
 
     bool excited(const std::vector<FlowSample>& samples, const std::vector<FlowRegressor>& regressors) const
@@ -236,10 +202,9 @@ private:
         return std::sqrt(svd.singularValues()[1]) >= _min_excitation;
     }
 
-    template <int S>
-    double solve(const std::vector<FlowRegressor>& regressors, const Prepared<S>& prepared) const
+    double solve(const std::vector<FlowRegressor>& regressors, const Prepared& prepared) const
     {
-        constexpr int parameters = S * flow_regressor_size;
+        constexpr int parameters = flow_summary_size * flow_regressor_size;
         std::array<double, parameters> theta{};
         std::array<double, flow_regressor_size> column_energy{};
         ceres::Problem::Options problem_options;
@@ -251,7 +216,7 @@ private:
 
         for (std::size_t k = 0; k < regressors.size(); ++k)
         {
-            auto* cost = new ceres::AutoDiffCostFunction<FlowResidual<S>, S, parameters>(new FlowResidual<S>(prepared.white[k], regressors[k]));
+            auto* cost = new ceres::AutoDiffCostFunction<FlowResidual, flow_summary_size, parameters>(new FlowResidual(prepared.white[k], regressors[k]));
             data_blocks.push_back(problem.AddResidualBlock(cost, &loss, theta.data()));
             baseline += prepared.baseline[k];
 
@@ -268,7 +233,7 @@ private:
 
         std::array<double, parameters> ridge_weights{};
 
-        for (int i = 0; i < S; ++i)
+        for (int i = 0; i < flow_summary_size; ++i)
         {
             for (int j = 0; j < flow_regressor_size; ++j)
             {
@@ -296,27 +261,26 @@ private:
         return cost / baseline;
     }
 
-    template <int S>
-    Prepared<S> prepare(const std::vector<FlowSample>& samples) const
+    Prepared prepare(const std::vector<FlowSample>& samples) const
     {
-        Prepared<S> prepared;
-        std::vector<FlowSummary<S>> summaries;
+        Prepared prepared;
+        std::vector<FlowSummary> summaries;
         summaries.reserve(samples.size());
 
         for (const FlowSample& sample : samples)
         {
-            summaries.push_back(summary<S>(sample));
+            summaries.push_back(summary(sample));
         }
 
-        FlowSummary<S> centre;
-        FlowSummary<S> scale;
+        FlowSummary centre;
+        FlowSummary scale;
 
-        for (int c = 0; c < S; ++c)
+        for (int c = 0; c < flow_summary_size; ++c)
         {
             std::vector<double> values;
             values.reserve(summaries.size());
 
-            for (const FlowSummary<S>& s : summaries)
+            for (const FlowSummary& s : summaries)
             {
                 values.push_back(s[c]);
             }
@@ -339,7 +303,7 @@ private:
         std::vector<double> spread;
         spread.reserve(summaries.size());
 
-        for (const FlowSummary<S>& s : summaries)
+        for (const FlowSummary& s : summaries)
         {
             prepared.white.push_back(s.cwiseQuotient(scale));
             spread.push_back((s - centre).cwiseQuotient(scale).norm());
