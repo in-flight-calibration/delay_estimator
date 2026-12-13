@@ -148,7 +148,8 @@ delay_estimator::SearchResult<int64_t, double> simulate(AttitudeFunction attitud
         rclcpp::NodeOptions().parameter_overrides({{"camera.offset", std::vector<double> {camera_offset.x(), camera_offset.y(), camera_offset.z()}}}));
     GridSearch<int64_t, double> search;
     search.setParameters({-500'000'000, 0, {50'000'000, 10'000'000, 2'000'000}});
-    const SampleSynchronizer synchronizer(std::move(pairs), {}, std::move(attitude_samples), std::move(position_samples));
+    SampleSynchronizer synchronizer;
+    synchronizer.set(std::move(pairs), {}, std::move(attitude_samples), std::move(position_samples));
 
     return search.run(
         [&](int64_t delay_ns) -> Evaluation<double>
@@ -220,7 +221,8 @@ delay_estimator::SearchResult<int64_t, double> simulate_horizon(AttitudeFunction
     const HorizonMethod method("delay_estimator_horizon_method");
     GridSearch<int64_t, double> search;
     search.setParameters({-500'000'000, 0, {50'000'000, 10'000'000, 2'000'000}});
-    const SampleSynchronizer synchronizer({}, std::move(horizons), std::move(attitude_samples), {});
+    SampleSynchronizer synchronizer;
+    synchronizer.set({}, std::move(horizons), std::move(attitude_samples), {});
 
     return search.run(
         [&](int64_t delay_ns) -> Evaluation<double>
@@ -301,7 +303,8 @@ int main(int argc, char* argv[])
             attitude.push_back({i * 10'000'000LL, excited(i * 0.01)});
         }
 
-        const delay_estimator::SampleSynchronizer synchronizer(
+        delay_estimator::SampleSynchronizer synchronizer;
+        synchronizer.set(
             {}, {{100'000'000, 0.1f, 0.0f}, {500'000'000, 0.2f, 0.0f}, {950'000'000, 0.3f, 0.0f}}, std::move(attitude), {});
         const auto horizon = synchronizer.get_horizon(-200'000'000);
         ok &= check(horizon.size() == 2 && horizon[0].horizon.timestamp == 500'000'000 && horizon[1].horizon.timestamp == 950'000'000,
@@ -327,7 +330,8 @@ int main(int argc, char* argv[])
         ifc_tools::Features invalid;
         invalid.timestamp = {450'000'000, 500'000'000};
 
-        const delay_estimator::SampleSynchronizer synchronizer({valid, invalid}, {}, std::move(attitude), std::move(position));
+        delay_estimator::SampleSynchronizer synchronizer;
+        synchronizer.set({valid, invalid}, {}, std::move(attitude), std::move(position));
         const auto flow = synchronizer.get_flow(0);
         ok &= check(flow.size() == 1 && flow[0].features.timestamp[0] == 100'000'000,
             "flow pairs with non-finite position are dropped");
@@ -366,6 +370,35 @@ int main(int argc, char* argv[])
         ok &= check(fused.valid && fused.delay == std::llround((-40.0 / 16.0 - 60.0 / 9.0) / (1.0 / 16.0 + 1.0 / 9.0)) && std::abs(fused.sd - 2.4) < 1e-9,
             "estimates are fused by inverse variance");
         ok &= check(!delay_estimator::fuse({{}, {}}).valid, "fusing invalid estimates is invalid");
+        ok &= check(std::abs(delay_estimator::fuse({{true, -40, 1.0, 0.9}, {true, -40, 2.0, 0.5}, {false, 0, 0.0, 0.1}}).overlap - 0.7) < 1e-12,
+            "the fused overlap is the mean of the valid overlaps");
+    }
+
+    {
+        delay_estimator::SampleSynchronizer synchronizer;
+        const auto set = [&synchronizer](int64_t first)
+        {
+            std::vector<ifc_tools::Features> features(20);
+            std::vector<ifc_tools::Horizon> horizon(20);
+
+            for (int64_t k = 0; k < 20; ++k)
+            {
+                features[k].timestamp = {first + k - 1, first + k};
+                horizon[k].timestamp = first + k;
+            }
+
+            synchronizer.set(std::move(features), std::move(horizon), {}, {});
+        };
+
+        set(0);
+        ok &= check(synchronizer.get_flow_overlap() == 0.0 && synchronizer.get_horizon_overlap() == 0.0, "the first set has no previous samples");
+        set(1);
+        ok &= check(std::abs(synchronizer.get_flow_overlap() - 0.95) < 1e-12 && std::abs(synchronizer.get_horizon_overlap() - 0.95) < 1e-12,
+            "1 new sample of 20 gives overlap 0.95");
+        set(1);
+        ok &= check(synchronizer.get_horizon_overlap() == 1.0, "the same samples give overlap 1");
+        set(-100);
+        ok &= check(synchronizer.get_flow_overlap() == 0.0, "after time goes backwards no sample is shared");
     }
 
     {

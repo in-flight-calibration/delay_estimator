@@ -20,6 +20,7 @@ struct Estimate
     bool valid = false;
     int64_t delay = 0;
     double sd = 0.0;
+    double overlap = 0.0;
 };
 
 inline Estimate estimate(const SearchResult<int64_t, double>& result)
@@ -114,17 +115,21 @@ inline Estimate estimate(const SearchResult<int64_t, double>& result)
 
 inline Estimate fuse(const std::vector<Estimate>& estimates)
 {
+    int count = 0;
     double weights = 0.0;
     double weighted = 0.0;
+    double overlaps = 0.0;
 
     for (const Estimate& e : estimates)
     {
         if (e.valid)
         {
+            count++;
             const double sd = std::max(e.sd, 1.0);
             const double weight = 1.0 / (sd * sd);
             weights += weight;
             weighted += weight * static_cast<double>(e.delay);
+            overlaps += e.overlap;
         }
     }
 
@@ -135,6 +140,7 @@ inline Estimate fuse(const std::vector<Estimate>& estimates)
         fused.valid = true;
         fused.delay = std::llround(weighted / weights);
         fused.sd = 1.0 / std::sqrt(weights);
+        fused.overlap = overlaps / count;
     }
 
     return fused;

@@ -133,6 +133,7 @@ private:
 
     rclcpp::TimerBase::SharedPtr _timer;
     GridSearch<int64_t, double> _search;
+    SampleSynchronizer _synchronizer;
     std::shared_ptr<FlowMethod> _flow_method;
     std::shared_ptr<HorizonMethod> _horizon_method;
 
@@ -168,7 +169,7 @@ private:
             return;
         }
 
-        const SampleSynchronizer synchronizer(std::move(features), std::move(horizon), std::move(attitude), std::move(position));
+        _synchronizer.set(std::move(features), std::move(horizon), std::move(attitude), std::move(position));
         SearchResult<int64_t, double> flow_result;
         SearchResult<int64_t, double> horizon_result;
         Estimate flow;
@@ -178,11 +179,12 @@ private:
             flow_result = _search.run(
                 [&](int64_t delay_ns) -> Evaluation<double>
                 {
-                    const std::vector<FlowSample> samples = synchronizer.get_flow(delay_ns);
+                    const std::vector<FlowSample> samples = _synchronizer.get_flow(delay_ns);
                     return {samples.size(), _flow_method->fit(samples)};
                 },
                 [&](std::size_t samples) { return _flow_method->degrees_of_freedom(samples); });
             flow = estimate(flow_result);
+            flow.overlap = _synchronizer.get_flow_overlap();
         }
 
         if (horizon_ready)
@@ -190,11 +192,12 @@ private:
             horizon_result = _search.run(
                 [&](int64_t delay_ns) -> Evaluation<double>
                 {
-                    const std::vector<HorizonSample> samples = synchronizer.get_horizon(delay_ns);
+                    const std::vector<HorizonSample> samples = _synchronizer.get_horizon(delay_ns);
                     return {samples.size(), _horizon_method->fit(samples)};
                 },
                 [&](std::size_t samples) { return _horizon_method->degrees_of_freedom(samples); });
             horizon_estimate = estimate(horizon_result);
+            horizon_estimate.overlap = _synchronizer.get_horizon_overlap();
         }
 
         const Estimate fused = fuse({flow, horizon_estimate});
@@ -266,6 +269,7 @@ private:
         ifc_msgs::msg::Delay message;
         message.delay = std::numeric_limits<double>::quiet_NaN();;
         message.delay_sd = std::numeric_limits<double>::quiet_NaN();;
+        message.overlap = std::numeric_limits<double>::quiet_NaN();
         message.header.stamp = now();
         message.status.value = estimate.valid ? ifc_msgs::msg::Status::VALID : ifc_msgs::msg::Status::INVALID;
 
@@ -273,6 +277,7 @@ private:
         {
             message.delay = static_cast<double>(estimate.delay);
             message.delay_sd = estimate.sd;
+            message.overlap = estimate.overlap;
         }
 
         _publisher->publish(message);

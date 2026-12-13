@@ -35,16 +35,22 @@ struct HorizonSample
 class SampleSynchronizer
 {
 public:
-    SampleSynchronizer(
+    SampleSynchronizer() = default;
+
+    void set(
         std::vector<ifc_tools::Features> features,
         std::vector<ifc_tools::Horizon> horizon,
         std::vector<ifc_tools::VehicleAttitude> attitude,
         std::vector<ifc_tools::VehicleLocalPosition> position)
-        : _features(std::move(features)),
-          _horizon(std::move(horizon)),
-          _attitude_shifter(std::move(attitude), std::make_shared<ifc_tools::VehicleAttitudeUtils>()),
-          _position_shifter(std::move(position), std::make_shared<ifc_tools::VehicleLocalPositionUtils>())
     {
+        _flow_overlap = overlap(features, _features, [](const ifc_tools::Features& pair) { return pair.timestamp[1]; });
+        _horizon_overlap = overlap(horizon, _horizon, [](const ifc_tools::Horizon& sample) { return sample.timestamp; });
+        
+        _features = std::move(features);
+        _horizon = std::move(horizon);
+        
+        _attitude_shifter = DataShifter<ifc_tools::VehicleAttitude>(std::move(attitude), _attitude_utils);
+        _position_shifter = DataShifter<ifc_tools::VehicleLocalPosition>(std::move(position), _position_utils);
     }
 
     std::vector<FlowSample> get_flow(int64_t delay_ns) const
@@ -82,6 +88,11 @@ public:
         return samples;
     }
 
+    double get_flow_overlap() const
+    {
+        return _flow_overlap;
+    }
+
     std::vector<HorizonSample> get_horizon(int64_t delay_ns) const
     {
         std::vector<int64_t> timestamps;
@@ -107,11 +118,35 @@ public:
         return samples;
     }
 
+    double get_horizon_overlap() const
+    {
+        return _horizon_overlap;
+    }
+
 private:
     std::vector<ifc_tools::Features> _features;
     std::vector<ifc_tools::Horizon> _horizon;
-    DataShifter<ifc_tools::VehicleAttitude> _attitude_shifter;
-    DataShifter<ifc_tools::VehicleLocalPosition> _position_shifter;
+
+    std::shared_ptr<const ifc_tools::VehicleAttitudeUtils> _attitude_utils = std::make_shared<ifc_tools::VehicleAttitudeUtils>();
+    std::shared_ptr<const ifc_tools::VehicleLocalPositionUtils> _position_utils = std::make_shared<ifc_tools::VehicleLocalPositionUtils>();
+    
+    DataShifter<ifc_tools::VehicleAttitude> _attitude_shifter {{}, _attitude_utils};
+    DataShifter<ifc_tools::VehicleLocalPosition> _position_shifter {{}, _position_utils};
+    
+    double _flow_overlap = 0.0;
+    double _horizon_overlap = 0.0;
+
+    template <typename T, typename Key>
+    static double overlap(const std::vector<T>& current, const std::vector<T>& previous, Key key)
+    {
+        if (current.empty())
+        {
+            return 0.0;
+        }
+
+        const auto shared = std::ranges::count_if(current, [&](const T& sample) { return std::ranges::binary_search(previous, key(sample), {}, key); });
+        return static_cast<double>(shared) / static_cast<double>(current.size());
+    }
 };
 
 }
