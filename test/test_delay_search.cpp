@@ -66,8 +66,8 @@ delay_estimator::SearchResult<int64_t, double> simulate(AttitudeFunction attitud
 {
     using namespace delay_estimator;
 
-    std::vector<ifc_tools::VehicleAttitude> attitude_samples;
-    std::vector<ifc_tools::VehicleLocalPosition> position_samples;
+    std::vector<ifc_tools::AutopilotAttitude> attitude_samples;
+    std::vector<ifc_tools::AutopilotLocalPosition> position_samples;
 
     for (int i = 0; i <= 1600; ++i)
     {
@@ -165,7 +165,7 @@ delay_estimator::SearchResult<int64_t, double> simulate_horizon(AttitudeFunction
 {
     using namespace delay_estimator;
 
-    std::vector<ifc_tools::VehicleAttitude> attitude_samples;
+    std::vector<ifc_tools::AutopilotAttitude> attitude_samples;
 
     for (int i = 0; i <= 2600; ++i)
     {
@@ -296,7 +296,7 @@ int main(int argc, char* argv[])
         "affine message decodes to x2 = A * x1 + b");
 
     {
-        std::vector<ifc_tools::VehicleAttitude> attitude;
+        std::vector<ifc_tools::AutopilotAttitude> attitude;
 
         for (int i = 0; i <= 100; ++i)
         {
@@ -315,8 +315,8 @@ int main(int argc, char* argv[])
     }
 
     {
-        std::vector<ifc_tools::VehicleAttitude> attitude;
-        std::vector<ifc_tools::VehicleLocalPosition> position;
+        std::vector<ifc_tools::AutopilotAttitude> attitude;
+        std::vector<ifc_tools::AutopilotLocalPosition> position;
 
         for (int i = 0; i <= 100; ++i)
         {

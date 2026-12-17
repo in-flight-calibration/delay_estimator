@@ -19,7 +19,6 @@ find_package(Eigen3 REQUIRED)
 find_package(ifc_msgs REQUIRED)
 find_package(ifc_tools REQUIRED)
 find_package(OpenCV REQUIRED COMPONENTS core calib3d highgui imgproc plot)
-find_package(px4_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 
 function(add_delay_executable name source)
@@ -35,7 +34,6 @@ function(add_delay_executable name source)
         Eigen3::Eigen
         ifc_msgs::ifc_msgs__rosidl_typesupport_cpp
         ifc_tools::ifc_tools
-        px4_msgs::px4_msgs__rosidl_typesupport_cpp
         rclcpp::rclcpp
         ${OpenCV_LIBS}
     )
@@ -55,6 +53,6 @@ if(BUILD_TESTING)
     add_test(NAME delay_estimator_core COMMAND delay_estimator_core)
 endif()
 
-ament_export_dependencies(Ceres Eigen3 ifc_msgs ifc_tools OpenCV px4_msgs rclcpp)
+ament_export_dependencies(Ceres Eigen3 ifc_msgs ifc_tools OpenCV rclcpp)
 
 ament_package()

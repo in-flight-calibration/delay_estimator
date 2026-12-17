@@ -1,4 +1,4 @@
-#include <ifc_tools/msg/vehicle_attitude.hpp>
+#include <ifc_tools/msg/autopilot_attitude.hpp>
 
 #include <algorithm>
 #include <cstdio>
@@ -27,12 +27,12 @@ Eigen::Quaterniond rotation(double t)
 
 int main()
 {
-    using ifc_tools::VehicleAttitude;
-    const ifc_tools::VehicleAttitudeUtils slerp;
+    using ifc_tools::AutopilotAttitude;
+    const ifc_tools::AutopilotAttitudeUtils slerp;
     bool ok = true;
     const int64_t step = 5'000'000;
 
-    std::vector<VehicleAttitude> samples;
+    std::vector<AutopilotAttitude> samples;
 
     for (int i = 0; i <= 400; ++i)
     {

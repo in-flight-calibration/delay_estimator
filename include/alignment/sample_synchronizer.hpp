@@ -3,8 +3,8 @@
 #include <alignment/data_shifter.hpp>
 #include <ifc_tools/msg/features.hpp>
 #include <ifc_tools/msg/horizon.hpp>
-#include <ifc_tools/msg/vehicle_attitude.hpp>
-#include <ifc_tools/msg/vehicle_local_position.hpp>
+#include <ifc_tools/msg/autopilot_attitude.hpp>
+#include <ifc_tools/msg/autopilot_local_position.hpp>
 
 #include <algorithm>
 #include <array>
@@ -22,14 +22,14 @@ namespace delay_estimator
 struct FlowSample
 {
     ifc_tools::Features features;
-    std::array<ifc_tools::VehicleAttitude, 2> attitude;
-    std::array<ifc_tools::VehicleLocalPosition, 2> local_position;
+    std::array<ifc_tools::AutopilotAttitude, 2> attitude;
+    std::array<ifc_tools::AutopilotLocalPosition, 2> local_position;
 };
 
 struct HorizonSample
 {
     ifc_tools::Horizon horizon;
-    ifc_tools::VehicleAttitude attitude;
+    ifc_tools::AutopilotAttitude attitude;
 };
 
 class SampleSynchronizer
@@ -40,8 +40,8 @@ public:
     void set(
         std::vector<ifc_tools::Features> features,
         std::vector<ifc_tools::Horizon> horizon,
-        std::vector<ifc_tools::VehicleAttitude> attitude,
-        std::vector<ifc_tools::VehicleLocalPosition> position)
+        std::vector<ifc_tools::AutopilotAttitude> attitude,
+        std::vector<ifc_tools::AutopilotLocalPosition> position)
     {
         _flow_overlap = overlap(features, _features, [](const ifc_tools::Features& pair) { return pair.timestamp[1]; });
         _horizon_overlap = overlap(horizon, _horizon, [](const ifc_tools::Horizon& sample) { return sample.timestamp; });
@@ -49,8 +49,8 @@ public:
         _features = std::move(features);
         _horizon = std::move(horizon);
         
-        _attitude_shifter = DataShifter<ifc_tools::VehicleAttitude>(std::move(attitude), _attitude_utils);
-        _position_shifter = DataShifter<ifc_tools::VehicleLocalPosition>(std::move(position), _position_utils);
+        _attitude_shifter = DataShifter<ifc_tools::AutopilotAttitude>(std::move(attitude), _attitude_utils);
+        _position_shifter = DataShifter<ifc_tools::AutopilotLocalPosition>(std::move(position), _position_utils);
     }
 
     std::vector<FlowSample> get_flow(int64_t delay_ns) const
@@ -65,8 +65,8 @@ public:
 
         timestamps.erase(std::unique(timestamps.begin(), timestamps.end()), timestamps.end());
 
-        const std::vector<std::optional<ifc_tools::VehicleAttitude>> attitude = _attitude_shifter.get(timestamps, delay_ns);
-        const std::vector<std::optional<ifc_tools::VehicleLocalPosition>> position = _position_shifter.get(timestamps, delay_ns);
+        const std::vector<std::optional<ifc_tools::AutopilotAttitude>> attitude = _attitude_shifter.get(timestamps, delay_ns);
+        const std::vector<std::optional<ifc_tools::AutopilotLocalPosition>> position = _position_shifter.get(timestamps, delay_ns);
         std::vector<FlowSample> samples;
         samples.reserve(_features.size());
 
@@ -103,7 +103,7 @@ public:
             timestamps.push_back(horizon.timestamp);
         }
 
-        const std::vector<std::optional<ifc_tools::VehicleAttitude>> attitude = _attitude_shifter.get(timestamps, delay_ns);
+        const std::vector<std::optional<ifc_tools::AutopilotAttitude>> attitude = _attitude_shifter.get(timestamps, delay_ns);
         std::vector<HorizonSample> samples;
         samples.reserve(_horizon.size());
 
@@ -127,11 +127,11 @@ private:
     std::vector<ifc_tools::Features> _features;
     std::vector<ifc_tools::Horizon> _horizon;
 
-    std::shared_ptr<const ifc_tools::VehicleAttitudeUtils> _attitude_utils = std::make_shared<ifc_tools::VehicleAttitudeUtils>();
-    std::shared_ptr<const ifc_tools::VehicleLocalPositionUtils> _position_utils = std::make_shared<ifc_tools::VehicleLocalPositionUtils>();
+    std::shared_ptr<const ifc_tools::AutopilotAttitudeUtils> _attitude_utils = std::make_shared<ifc_tools::AutopilotAttitudeUtils>();
+    std::shared_ptr<const ifc_tools::AutopilotLocalPositionUtils> _position_utils = std::make_shared<ifc_tools::AutopilotLocalPositionUtils>();
     
-    DataShifter<ifc_tools::VehicleAttitude> _attitude_shifter {{}, _attitude_utils};
-    DataShifter<ifc_tools::VehicleLocalPosition> _position_shifter {{}, _position_utils};
+    DataShifter<ifc_tools::AutopilotAttitude> _attitude_shifter {{}, _attitude_utils};
+    DataShifter<ifc_tools::AutopilotLocalPosition> _position_shifter {{}, _position_utils};
     
     double _flow_overlap = 0.0;
     double _horizon_overlap = 0.0;

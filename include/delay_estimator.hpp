@@ -7,8 +7,8 @@
 #include <ifc_tools/common/performance_monitor.hpp>
 #include <ifc_tools/msg/features.hpp>
 #include <ifc_tools/msg/horizon.hpp>
-#include <ifc_tools/msg/vehicle_attitude.hpp>
-#include <ifc_tools/msg/vehicle_local_position.hpp>
+#include <ifc_tools/msg/autopilot_attitude.hpp>
+#include <ifc_tools/msg/autopilot_local_position.hpp>
 #include <ifc_tools/receiver/buffered_receiver.hpp>
 #include <method/flow_method.hpp>
 #include <method/horizon_method.hpp>
@@ -54,17 +54,17 @@ public:
         _features_size = static_cast<std::size_t>(declare_parameter<int>("delay_estimator.feature_buffer_size", 300));
         _horizon_size = static_cast<std::size_t>(declare_parameter<int>("delay_estimator.horizon_buffer_size", 300));
 
-        _attitude = std::make_shared<ifc_tools::VehicleAttitudeReceiver>(
+        _attitude = std::make_shared<ifc_tools::AutopilotAttitudeReceiver>(
             "delay_estimator_attitude",
-            std::make_shared<ifc_tools::VehicleAttitudeUtils>(),
+            std::make_shared<ifc_tools::AutopilotAttitudeUtils>(),
             static_cast<std::size_t>(declare_parameter<int>("delay_estimator.attitude_buffer_size", 4000)),
-            declare_parameter<std::string>("autopilot.vehicle_attitude", "/fmu/out/vehicle_attitude"));
+            declare_parameter<std::string>("autopilot.attitude", "/mavlink_bridge/attitude"));
 
-        _position = std::make_shared<ifc_tools::VehicleLocalPositionReceiver>(
+        _position = std::make_shared<ifc_tools::AutopilotLocalPositionReceiver>(
             "delay_estimator_local_position",
-            std::make_shared<ifc_tools::VehicleLocalPositionUtils>(),
+            std::make_shared<ifc_tools::AutopilotLocalPositionUtils>(),
             static_cast<std::size_t>(declare_parameter<int>("delay_estimator.local_position_buffer_size", 2000)),
-            declare_parameter<std::string>("autopilot.vehicle_local_position", "/fmu/out/vehicle_local_position"));
+            declare_parameter<std::string>("autopilot.local_position", "/mavlink_bridge/local_position"));
 
         _features = std::make_shared<ifc_tools::FeaturesReceiver>(
             "delay_estimator_features",
@@ -126,8 +126,8 @@ private:
     std::size_t _horizon_size = 0;
     bool _debug = false;
     
-    std::shared_ptr<ifc_tools::VehicleAttitudeReceiver> _attitude;
-    std::shared_ptr<ifc_tools::VehicleLocalPositionReceiver> _position;
+    std::shared_ptr<ifc_tools::AutopilotAttitudeReceiver> _attitude;
+    std::shared_ptr<ifc_tools::AutopilotLocalPositionReceiver> _position;
     std::shared_ptr<ifc_tools::FeaturesReceiver> _features;
     std::shared_ptr<ifc_tools::HorizonReceiver> _horizon;
 
@@ -147,8 +147,8 @@ private:
     void update()
     {
         _performance_monitor->start();
-        std::vector<ifc_tools::VehicleAttitude> attitude = _attitude->snapshot();
-        std::vector<ifc_tools::VehicleLocalPosition> position = _position->snapshot();
+        std::vector<ifc_tools::AutopilotAttitude> attitude = _attitude->snapshot();
+        std::vector<ifc_tools::AutopilotLocalPosition> position = _position->snapshot();
         std::vector<ifc_tools::Features> features = _features->snapshot();
         std::vector<ifc_tools::Horizon> horizon = _horizon->snapshot();
         const bool flow_ready = features.size() >= _features_size && !attitude.empty() && !position.empty();

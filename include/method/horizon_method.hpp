@@ -165,7 +165,7 @@ private:
         return std::atan2(std::sin(angle), std::cos(angle));
     }
 
-    static Eigen::Vector3d gravity(const ifc_tools::VehicleAttitude& attitude)
+    static Eigen::Vector3d gravity(const ifc_tools::AutopilotAttitude& attitude)
     {
         static const Eigen::Matrix3d nominal = (Eigen::Matrix3d() << 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0).finished();
         return nominal * (attitude.q.conjugate() * Eigen::Vector3d::UnitZ());
