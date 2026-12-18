@@ -1,5 +1,5 @@
 #include <alignment/sample_synchronizer.hpp>
-#include <estimation/fusion.hpp>
+#include <estimation/estimate.hpp>
 #include <estimation/grid_search.hpp>
 #include <method/flow_method.hpp>
 #include <method/horizon_method.hpp>
@@ -366,12 +366,6 @@ int main(int argc, char* argv[])
         parabola.cost = std::numeric_limits<double>::quiet_NaN();
         ok &= check(!delay_estimator::estimate(parabola).valid, "invalid minimum gives no estimate");
 
-        const auto fused = delay_estimator::fuse({{true, -40, 4.0}, {true, -60, 3.0}, {false, 0, 0.0}});
-        ok &= check(fused.valid && fused.delay == std::llround((-40.0 / 16.0 - 60.0 / 9.0) / (1.0 / 16.0 + 1.0 / 9.0)) && std::abs(fused.sd - 2.4) < 1e-9,
-            "estimates are fused by inverse variance");
-        ok &= check(!delay_estimator::fuse({{}, {}}).valid, "fusing invalid estimates is invalid");
-        ok &= check(std::abs(delay_estimator::fuse({{true, -40, 1.0, 0.9}, {true, -40, 2.0, 0.5}, {false, 0, 0.0, 0.1}}).overlap - 0.7) < 1e-12,
-            "the fused overlap is the mean of the valid overlaps");
     }
 
     {

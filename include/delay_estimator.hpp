@@ -2,7 +2,7 @@
 
 #include <alignment/sample_synchronizer.hpp>
 #include <debug.hpp>
-#include <estimation/fusion.hpp>
+#include <estimation/estimate.hpp>
 #include <estimation/grid_search.hpp>
 #include <ifc_tools/common/performance_monitor.hpp>
 #include <ifc_tools/msg/features.hpp>
@@ -80,8 +80,11 @@ public:
             declare_parameter<std::string>("horizon_detection.topic", "/horizon_detection/horizon"),
             rclcpp::ServicesQoS());
 
-        _publisher = create_publisher<ifc_msgs::msg::Delay>(
-            declare_parameter<std::string>("delay_estimator.topic", "/delay_estimator/delay"), 
+        _flow_publisher = create_publisher<ifc_msgs::msg::Delay>(
+            declare_parameter<std::string>("delay_estimator.flow_topic", "/delay_estimator/flow"),
+            rclcpp::ServicesQoS());
+        _horizon_publisher = create_publisher<ifc_msgs::msg::Delay>(
+            declare_parameter<std::string>("delay_estimator.horizon_topic", "/delay_estimator/horizon"),
             rclcpp::ServicesQoS());
 
         _debug = declare_parameter<bool>("delay_estimator.debug", false);
@@ -137,7 +140,8 @@ private:
     std::shared_ptr<FlowMethod> _flow_method;
     std::shared_ptr<HorizonMethod> _horizon_method;
 
-    rclcpp::Publisher<ifc_msgs::msg::Delay>::SharedPtr _publisher;
+    rclcpp::Publisher<ifc_msgs::msg::Delay>::SharedPtr _flow_publisher;
+    rclcpp::Publisher<ifc_msgs::msg::Delay>::SharedPtr _horizon_publisher;
 
     std::optional<SearchPlot> _plot;
     std::jthread _plot_thread;
@@ -158,7 +162,8 @@ private:
 
         if (!flow_ready && !horizon_ready)
         {
-            publish(Estimate{});
+            publish(*_flow_publisher, Estimate{});
+            publish(*_horizon_publisher, Estimate{});
             _performance_monitor->stop();
 
             if (_debug)
@@ -200,9 +205,9 @@ private:
             horizon_estimate.overlap = _synchronizer.get_horizon_overlap();
         }
 
-        const Estimate fused = fuse({flow, horizon_estimate});
         _performance_monitor->stop();
-        publish(fused);
+        publish(*_flow_publisher, flow);
+        publish(*_horizon_publisher, horizon_estimate);
 
         if (_debug)
         {
@@ -211,9 +216,9 @@ private:
                 flow_ready ? describe(flow_result, flow) : flow_waiting,
                 horizon_ready ? describe(horizon_result, horizon_estimate) : horizon_waiting);
 
-            if (fused.valid)
+            if (flow.valid || horizon_estimate.valid)
             {
-                RCLCPP_INFO(get_logger(), "delay %.1f ± %.1f ms: %s", static_cast<double>(fused.delay) * 1e-6, fused.sd * 1e-6, details.c_str());
+                RCLCPP_INFO(get_logger(), "delay: %s", details.c_str());
             }
             else
             {
@@ -264,7 +269,7 @@ private:
         _plot->add(name, x, y);
     }
 
-    void publish(const Estimate& estimate)
+    void publish(rclcpp::Publisher<ifc_msgs::msg::Delay>& publisher, const Estimate& estimate)
     {
         ifc_msgs::msg::Delay message;
         message.delay = std::numeric_limits<double>::quiet_NaN();;
@@ -280,7 +285,7 @@ private:
             message.overlap = estimate.overlap;
         }
 
-        _publisher->publish(message);
+        publisher.publish(message);
     }
 };
 

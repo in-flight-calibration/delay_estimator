@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iterator>
-#include <vector>
 
 namespace delay_estimator
 {
@@ -111,39 +110,6 @@ inline Estimate estimate(const SearchResult<int64_t, double>& result)
     estimate.delay = result.value + std::llround(vertex * static_cast<double>(width));
     estimate.sd = static_cast<double>(width) * std::sqrt(minimum / (static_cast<double>(result.degrees_of_freedom) * c));
     return estimate;
-}
-
-inline Estimate fuse(const std::vector<Estimate>& estimates)
-{
-    int count = 0;
-    double weights = 0.0;
-    double weighted = 0.0;
-    double overlaps = 0.0;
-
-    for (const Estimate& e : estimates)
-    {
-        if (e.valid)
-        {
-            count++;
-            const double sd = std::max(e.sd, 1.0);
-            const double weight = 1.0 / (sd * sd);
-            weights += weight;
-            weighted += weight * static_cast<double>(e.delay);
-            overlaps += e.overlap;
-        }
-    }
-
-    Estimate fused;
-
-    if (weights > 0.0)
-    {
-        fused.valid = true;
-        fused.delay = std::llround(weighted / weights);
-        fused.sd = 1.0 / std::sqrt(weights);
-        fused.overlap = overlaps / count;
-    }
-
-    return fused;
 }
 
 }
