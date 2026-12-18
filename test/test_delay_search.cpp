@@ -386,6 +386,8 @@ int main(int argc, char* argv[])
 
         set(0);
         ok &= check(synchronizer.get_flow_overlap() == 0.0 && synchronizer.get_horizon_overlap() == 0.0, "the first set has no previous samples");
+        ok &= check(synchronizer.get_flow_window() == 20 && synchronizer.get_horizon_window() == 19,
+            "the window spans from the first to the last sample time");
         set(1);
         ok &= check(std::abs(synchronizer.get_flow_overlap() - 0.95) < 1e-12 && std::abs(synchronizer.get_horizon_overlap() - 0.95) < 1e-12,
             "1 new sample of 20 gives overlap 0.95");

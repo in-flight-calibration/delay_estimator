@@ -45,6 +45,8 @@ public:
     {
         _flow_overlap = overlap(features, _features, [](const ifc_tools::Features& pair) { return pair.timestamp[1]; });
         _horizon_overlap = overlap(horizon, _horizon, [](const ifc_tools::Horizon& sample) { return sample.timestamp; });
+        _flow_window = features.empty() ? 0 : features.back().timestamp[1] - features.front().timestamp[0];
+        _horizon_window = horizon.empty() ? 0 : horizon.back().timestamp - horizon.front().timestamp;
         
         _features = std::move(features);
         _horizon = std::move(horizon);
@@ -93,6 +95,11 @@ public:
         return _flow_overlap;
     }
 
+    int64_t get_flow_window() const
+    {
+        return _flow_window;
+    }
+
     std::vector<HorizonSample> get_horizon(int64_t delay_ns) const
     {
         std::vector<int64_t> timestamps;
@@ -123,6 +130,11 @@ public:
         return _horizon_overlap;
     }
 
+    int64_t get_horizon_window() const
+    {
+        return _horizon_window;
+    }
+
 private:
     std::vector<ifc_tools::Features> _features;
     std::vector<ifc_tools::Horizon> _horizon;
@@ -135,6 +147,8 @@ private:
     
     double _flow_overlap = 0.0;
     double _horizon_overlap = 0.0;
+    int64_t _flow_window = 0;
+    int64_t _horizon_window = 0;
 
     template <typename T, typename Key>
     static double overlap(const std::vector<T>& current, const std::vector<T>& previous, Key key)

@@ -20,6 +20,7 @@ struct Estimate
     int64_t delay = 0;
     double sd = 0.0;
     double overlap = 0.0;
+    int64_t window = 0;
 };
 
 inline Estimate estimate(const SearchResult<int64_t, double>& result)

@@ -190,6 +190,7 @@ private:
                 [&](std::size_t samples) { return _flow_method->degrees_of_freedom(samples); });
             flow = estimate(flow_result);
             flow.overlap = _synchronizer.get_flow_overlap();
+            flow.window = _synchronizer.get_flow_window();
         }
 
         if (horizon_ready)
@@ -203,6 +204,7 @@ private:
                 [&](std::size_t samples) { return _horizon_method->degrees_of_freedom(samples); });
             horizon_estimate = estimate(horizon_result);
             horizon_estimate.overlap = _synchronizer.get_horizon_overlap();
+            horizon_estimate.window = _synchronizer.get_horizon_window();
         }
 
         _performance_monitor->stop();
@@ -275,6 +277,7 @@ private:
         message.delay = std::numeric_limits<double>::quiet_NaN();;
         message.delay_sd = std::numeric_limits<double>::quiet_NaN();;
         message.overlap = std::numeric_limits<double>::quiet_NaN();
+        message.window = std::numeric_limits<double>::quiet_NaN();
         message.header.stamp = now();
         message.status.value = estimate.valid ? ifc_msgs::msg::Status::VALID : ifc_msgs::msg::Status::INVALID;
 
@@ -283,6 +286,7 @@ private:
             message.delay = static_cast<double>(estimate.delay);
             message.delay_sd = estimate.sd;
             message.overlap = estimate.overlap;
+            message.window = static_cast<double>(estimate.window);
         }
 
         publisher.publish(message);
